@@ -82,10 +82,9 @@ async fn upload(
     let client = session::client(app_handle)?;
     let settings = session::load_settings(app_handle);
 
-    let (_, sidecar) = crate::file_management::parse_virtual_path(source_path);
-    let file_fields = crate::exif_processing::load_sidecar(&sidecar)
-        .media_wiki
-        .unwrap_or_default();
+    let (_, sidecar) = crate::library::sidecars::parse_virtual_path(source_path);
+    let file_fields =
+        crate::mediawiki::store::read(&crate::metadata::sidecar::load_sidecar(&sidecar))?;
 
     let bytes = std::fs::read(output).map_err(|e| format!("Cannot read the exported file: {e}"))?;
     let exported_name = output

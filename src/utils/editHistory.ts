@@ -37,6 +37,7 @@ const KEY_NAMES: Record<string, string> = {
   colorGrading: 'Color Grading',
   colorCalibration: 'Color Calibration',
   toneMapper: 'Tone Mapper',
+  cameraMatch: 'Match Camera',
   showClipping: 'Show Clipping',
   activeTools: 'Tool Visibility',
   flareAmount: 'Flare Amount',
@@ -93,8 +94,21 @@ const CROP_RATIOS = [
   [2, 1],
 ];
 
+const CLOCK_KEY_GROUPS: Record<string, string> = {
+  aspectRatio: 'crop',
+  pointCurves: 'curves',
+  parametricCurve: 'curves',
+};
+
 const formatKey = (key: string) =>
   KEY_NAMES[key] ?? key.replace(/([A-Z])/g, ' $1').replace(/^./, (str) => str.toUpperCase());
+
+const summarizeChanges = (changes: string[]) => {
+  const unique = Array.from(new Set(changes));
+  if (unique.length === 0) return 'Adjustment';
+  const extra = unique.length - MAX_CHANGES;
+  return unique.slice(0, MAX_CHANGES).join(', ') + (extra > 0 ? ` (+${extra} more)` : '');
+};
 
 const formatValue = (value: unknown) => {
   if (typeof value === 'number') return `${value > 0 ? '+' : ''}${Number(value.toFixed(2))}`;
@@ -107,12 +121,17 @@ const withValue = (name: string, value: unknown) => {
   return formatted === null ? name : `${name} ${formatted}`;
 };
 
+const definedKeys = (value: object) =>
+  Array.isArray(value)
+    ? Object.keys(value)
+    : Object.keys(value).filter((key) => (value as Record<string, unknown>)[key] !== undefined);
+
 export const isSameValue = (a: unknown, b: unknown): boolean => {
   if (a === b) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const aKeys = Object.keys(a);
-  const bKeys = Object.keys(b);
+  const aKeys = definedKeys(a);
+  const bKeys = definedKeys(b);
   return (
     aKeys.length === bKeys.length &&
     aKeys.every((key) => isSameValue((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]))
@@ -207,8 +226,23 @@ export function describeHistoryChange(before: Adjustments, after: Adjustments): 
     }
   });
 
-  const unique = Array.from(new Set(changes));
-  if (unique.length === 0) return 'Adjustment';
-  const extra = unique.length - MAX_CHANGES;
-  return unique.slice(0, MAX_CHANGES).join(', ') + (extra > 0 ? ` (+${extra} more)` : '');
+  return summarizeChanges(changes);
 }
+
+export function describeHistoryKeys(keys: string[]): string {
+  const names = keys.map((key) => (key.startsWith('m.') ? 'masks' : key.replace(/^a\./, '')));
+  const shown = names.length > 1 ? names.filter((name) => name !== 'activeTools') : names;
+  return summarizeChanges(shown.map((name) => formatKey(CLOCK_KEY_GROUPS[name] ?? name)));
+}
+
+export const formatHistoryTime = (time: number, language: string) => {
+  const date = new Date(time);
+  const now = new Date();
+  const options: Intl.DateTimeFormatOptions =
+    date.toDateString() === now.toDateString()
+      ? { hour: '2-digit', minute: '2-digit' }
+      : date.getFullYear() === now.getFullYear()
+        ? { month: 'short', day: 'numeric' }
+        : { year: 'numeric', month: 'short', day: 'numeric' };
+  return date.toLocaleString(language, options);
+};

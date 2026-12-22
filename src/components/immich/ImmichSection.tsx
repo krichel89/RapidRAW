@@ -15,13 +15,14 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import Text from '../ui/Text';
-import { FolderTreeSort, SortDirection } from '../ui/AppProperties';
-import { useSettingsStore } from '../../store/useSettingsStore';
+import { FolderTreeSort } from '../../types/settings';
+import { SortDirection } from '../../types/library';
+import { DEFAULT_OPEN_SECTIONS, toggleOpenSection, useSettingsStore } from '../../store/useSettingsStore';
 import { TextVariants, TextWeights } from '../../types/typography';
-import { IMMICH_UNASSIGNED_ID, ImmichAlbum, toImmichAlbumId } from './immichApi';
+import { IMMICH_UNASSIGNED_ID, ImmichAlbum, toImmichAlbumId } from '../../utils/immichApi';
 import ImmichRow from './ImmichRow';
 import ImmichTimeline from './ImmichTimeline';
-import { useImmichStore } from './useImmichStore';
+import { useImmichStore } from '../../store/useImmichStore';
 
 interface ImmichSectionProps {
   header: ReactNode;
@@ -64,18 +65,9 @@ export default function ImmichSection({
     })),
   );
   const appSettings = useSettingsStore((state) => state.appSettings);
-  const handleSettingsChange = useSettingsStore((state) => state.handleSettingsChange);
   const sort = appSettings?.folderTreeSort;
-  const openSections = appSettings?.openTreeSections ?? ['current'];
+  const openSections = appSettings?.openTreeSections ?? DEFAULT_OPEN_SECTIONS;
   const isAlbumsOpen = openSections.includes(ALBUMS_SECTION);
-
-  const toggleAlbums = () => {
-    if (!appSettings) return;
-    const newSections = isAlbumsOpen
-      ? openSections.filter((s) => s !== ALBUMS_SECTION)
-      : [...openSections, ALBUMS_SECTION];
-    handleSettingsChange({ ...appSettings, openTreeSections: newSections });
-  };
 
   const query = searchQuery.trim().toLowerCase();
   const visibleAlbums = useMemo(() => {
@@ -121,7 +113,7 @@ export default function ImmichSection({
                     count={albums.length}
                     showCount
                     isSelected={false}
-                    onSelect={toggleAlbums}
+                    onSelect={() => toggleOpenSection(ALBUMS_SECTION)}
                     trailing={isAlbumsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                   />
                 </>

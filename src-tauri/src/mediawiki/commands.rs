@@ -1,18 +1,17 @@
 use super::model::MediaWikiFields;
-use crate::exif_processing;
-use crate::file_management::parse_virtual_path;
+use super::store;
+use crate::library::sidecars::parse_virtual_path;
+use crate::metadata::sidecar;
 
 /// The MediaWiki metadata of each path, in the order given. An image without
 /// any returns an empty record.
 #[tauri::command]
-pub fn mediawiki_get_metadata(paths: Vec<String>) -> Vec<MediaWikiFields> {
+pub fn mediawiki_get_metadata(paths: Vec<String>) -> Result<Vec<MediaWikiFields>, String> {
     paths
         .iter()
         .map(|path| {
-            let (_source, sidecar) = parse_virtual_path(path);
-            exif_processing::load_sidecar(&sidecar)
-                .media_wiki
-                .unwrap_or_default()
+            let (_source, sidecar_path) = parse_virtual_path(path);
+            store::read(&sidecar::load_sidecar(&sidecar_path)).map_err(|e| format!("{path}: {e}"))
         })
         .collect()
 }
@@ -29,14 +28,17 @@ pub fn mediawiki_set_metadata(paths: Vec<String>, patch: serde_json::Value) -> R
 
     let mut failures = Vec::new();
     for path in &paths {
-        let (source, sidecar) = parse_virtual_path(path);
-        let result = exif_processing::update_sidecar(&sidecar, &source, |metadata| {
-            let mut fields = metadata.media_wiki.clone().unwrap_or_default();
-            if fields.apply_patch(&patch).is_ok() {
-                metadata.media_wiki = (!fields.is_empty()).then_some(fields);
-            }
+        let (source, sidecar_path) = parse_virtual_path(path);
+        let mut patched = Ok(());
+        let written = sidecar::update_sidecar(&sidecar_path, &source, |metadata| {
+            patched = store::read(metadata).and_then(|mut fields| {
+                fields
+                    .apply_patch(&patch)
+                    .map_err(|errors| errors.join("; "))?;
+                store::write(metadata, &fields)
+            });
         });
-        if let Err(error) = result {
+        if let Err(error) = written.map_err(|e| e.to_string()).and(patched) {
             failures.push(format!("{path}: {error}"));
         }
     }
