@@ -42,6 +42,55 @@ pub fn exif_datetime_to_commons(raw: &str) -> Option<String> {
     }
 }
 
+/// The file types the upload can name correctly. Checked before rendering too.
+pub fn check_format(extension: &str) -> Result<(), String> {
+    match extension.to_ascii_lowercase().as_str() {
+        "jpg" | "jpeg" | "png" | "tif" | "tiff" | "webp" => Ok(()),
+        other => Err(format!(
+            "The file format \"{other}\" cannot be uploaded to Commons. Choose JPEG, PNG, TIFF or WebP."
+        )),
+    }
+}
+
+/// The effective values of an image and its combined description.
+///
+/// The target file name and the description of the defaults are per file by
+/// nature; only their base description takes part (see `merged_description`).
+fn effective(settings: &CommonsSettings, file: &MediaWikiFields) -> (MediaWikiFields, String) {
+    let mut base = settings.defaults.clone();
+    base.target_filename.clear();
+    base.description.clear();
+    (
+        MediaWikiFields::merge(&base, file),
+        merged_description(&base, file),
+    )
+}
+
+/// Refuse an image without the information every file on Commons needs.
+pub fn check_required(settings: &CommonsSettings, file: &MediaWikiFields) -> Result<(), String> {
+    let (fields, description) = effective(settings, file);
+    let missing: Vec<&str> = [
+        (
+            "description or caption",
+            description.is_empty() && fields.captions.is_empty(),
+        ),
+        ("author", fields.author.trim().is_empty()),
+        ("source", fields.source.trim().is_empty()),
+        (
+            "license",
+            fields.license.trim().is_empty() && fields.permission.trim().is_empty(),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(name, is_missing)| is_missing.then_some(name))
+    .collect();
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("missing {}", missing.join(", ")))
+    }
+}
+
 /// Everything that goes to Commons for one image.
 ///
 /// `file` is the image's own metadata, `exported_name` the name of the file
@@ -53,22 +102,17 @@ pub fn prepare(
     exported_name: &str,
     exif_date: Option<&str>,
 ) -> Result<Prepared, String> {
-    // The target file name and the description of the defaults are per file
-    // by nature; only their base description takes part (see `merged_description`).
-    let mut base = settings.defaults.clone();
-    base.target_filename.clear();
-    base.description.clear();
-
-    let mut fields = MediaWikiFields::merge(&base, file);
+    check_required(settings, file)?;
+    let (mut fields, description) = effective(settings, file);
     if fields.date.is_empty()
         && let Some(date) = exif_date
     {
         fields.date = date.to_string();
     }
-    let description = merged_description(&base, file);
 
     let filename = wikitext::commons_filename(&fields.target_filename, exported_name)?;
     let extension = filename.rsplit('.').next().unwrap_or("");
+    check_format(extension)?;
     Ok(Prepared {
         page_text: wikitext::build_page(&fields, &description, &settings.tracking_category),
         data: sdc::build(&fields, extension, settings.structured_capture),
@@ -226,6 +270,30 @@ mod tests {
             ..Default::default()
         };
         assert!(prepare(&settings(), &file, "a.jpg", None).is_err());
+    }
+
+    #[test]
+    fn an_image_without_the_essentials_is_refused() {
+        let nothing = CommonsSettings::default();
+        let error = check_required(&nothing, &MediaWikiFields::default()).unwrap_err();
+        for name in ["description", "author", "source", "license"] {
+            assert!(error.contains(name), "{error}");
+        }
+        assert!(prepare(&nothing, &MediaWikiFields::default(), "a.jpg", None).is_err());
+
+        let mut partly = settings();
+        partly.defaults.license.clear();
+        assert_eq!(
+            check_required(&partly, &MediaWikiFields::default()).unwrap_err(),
+            "missing license"
+        );
+        assert!(check_required(&settings(), &MediaWikiFields::default()).is_ok());
+    }
+
+    #[test]
+    fn formats() {
+        assert!(check_format("JPG").is_ok() && check_format("tiff").is_ok());
+        assert!(check_format("cube").is_err() && check_format("avif").is_err());
     }
 
     #[test]

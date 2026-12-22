@@ -585,7 +585,7 @@ export default function ExportPanel({
         // With separate masks the main image would be rendered, and published, without the local edits.
         exportSettings.exportMasks = false;
         exportSettings.onConflict = ConflictAction.CreateUnique;
-        outputFolderOrFile = await prepareCommonsExport();
+        outputFolderOrFile = await prepareCommonsExport(pathsToExport, selectedFormat.extensions[0]);
       } else if (isOriginalFolder) {
         outputFolderOrFile = 'originalFolderDummy';
       } else if (shouldChooseOutputFile) {

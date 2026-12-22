@@ -56,7 +56,8 @@
       "period": "Epoche",
       "work": "Werk (Kategoriename)",
       "country": "Land"
-    }
+    },
+    "loadFailed": "MediaWiki-Metadaten konnten nicht geladen werden: {{error}}"
   },
   "commons": {
     "export": {
@@ -88,8 +89,8 @@
       "trackingCategory": "Kategorie für jeden Upload (optional)",
       "structuredCapture": "Aussagen aus der Datei",
       "structuredCaptureDesc": "Ergänzt Entstehungsdatum, Medientyp und bei eigenem Werk die Quelle der Datei als strukturierte Daten.",
-      "ignoreWarnings": "Warnungen ignorieren",
-      "ignoreWarningsDesc": "Auch hochladen, wenn Commons warnt, etwa dass es eine Datei mit diesem Namen gibt.",
+      "ignoreWarnings": "Harmlose Warnungen übergehen",
+      "ignoreWarningsDesc": "Auch hochladen, wenn es einen ähnlichen Namen gibt oder die Datei früher gelöscht wurde. Vorhandene Dateien werden nie überschrieben.",
       "saveFailed": "Die Commons-Einstellungen konnten nicht gespeichert werden: {{error}}"
     },
     "defaults": {

@@ -244,10 +244,15 @@ pub async fn commons_test_connection(app_handle: AppHandle) -> Result<String, St
     session::client(&app_handle)?.whoami().await
 }
 
-/// The folder to export into for an upload to Commons.
+/// Check the images and give the folder to export into for an upload to Commons.
 #[tauri::command]
-pub fn commons_prepare_export(app_handle: AppHandle) -> Result<String, String> {
-    export::prepare(&app_handle).map(|folder| folder.to_string_lossy().into_owned())
+pub async fn commons_prepare_export(
+    paths: Vec<String>,
+    extension: String,
+    app_handle: AppHandle,
+) -> Result<String, String> {
+    export::prepare(&app_handle, &paths, &extension)
+        .map(|folder| folder.to_string_lossy().into_owned())
 }
 
 // ── The local catcher for the browser's redirect ─────────────────────────

@@ -56,7 +56,8 @@
       "period": "Period",
       "work": "Work (category name)",
       "country": "Country"
-    }
+    },
+    "loadFailed": "Could not load the MediaWiki metadata: {{error}}"
   },
   "commons": {
     "export": {
@@ -88,8 +89,8 @@
       "trackingCategory": "Category for every upload (optional)",
       "structuredCapture": "Statements from the file",
       "structuredCaptureDesc": "Adds inception date, media type and, for own work, the source of file as structured data.",
-      "ignoreWarnings": "Ignore warnings",
-      "ignoreWarningsDesc": "Upload even if Commons warns, for example that a file with this name exists.",
+      "ignoreWarnings": "Skip harmless warnings",
+      "ignoreWarningsDesc": "Upload even if a similar name exists or the file was deleted before. Existing files are never replaced.",
       "saveFailed": "Could not save the Commons settings: {{error}}"
     },
     "defaults": {

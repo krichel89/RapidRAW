@@ -108,10 +108,23 @@ fn looks_expired(status: u16, json: &Value) -> bool {
             .is_some_and(|(code, _)| code.starts_with("mwoauth-invalid-authorization"))
 }
 
+/// Warnings the user may choose to override. Everything else stops the upload,
+/// unknown warnings included: above all `exists`, because going on would
+/// replace somebody's file.
+const OVERRIDABLE_WARNINGS: &[&str] = &[
+    "duplicate-archive",
+    "exists-normalized",
+    "large-file",
+    "was-deleted",
+];
+
 /// What the upload API said.
 #[derive(Debug, PartialEq)]
 pub enum UploadResult {
     Done,
+    /// Only overridable warnings, and the user wants to override them: the
+    /// file waits on the server under this key.
+    Confirm(String),
 }
 
 /// Read the answer of `action=upload`. `Err((code, message))`; the code lets
@@ -132,8 +145,13 @@ pub fn parse_upload_response(
     if let Some(warnings) = upload.get("warnings").and_then(Value::as_object)
         && !warnings.is_empty()
     {
-        if warnings.contains_key("exists") && ignore_warnings {
-            return Ok(UploadResult::Done);
+        if ignore_warnings
+            && warnings
+                .keys()
+                .all(|key| OVERRIDABLE_WARNINGS.contains(&key.as_str()))
+            && let Some(key) = upload.get("filekey").and_then(Value::as_str)
+        {
+            return Ok(UploadResult::Confirm(key.to_string()));
         }
         let message = if let Some(stored) = warnings.get("badfilename") {
             format!(
@@ -258,10 +276,6 @@ impl CommonsClient {
             csrf: Mutex::new(None),
             persist,
         })
-    }
-
-    pub async fn username(&self) -> String {
-        self.tokens.lock().await.username.clone()
     }
 
     /// Trade the refresh token for a new pair. `failed` is the access token
@@ -435,6 +449,9 @@ impl CommonsClient {
         self.http.post(&self.endpoints.api).multipart(form)
     }
 
+    /// Upload a new file. The first request never ignores warnings, so the
+    /// server says what it objects to; with `ignore_warnings` a harmless
+    /// objection is then overridden for the file already sent.
     pub async fn upload(
         &self,
         filename: &str,
@@ -444,7 +461,9 @@ impl CommonsClient {
         ignore_warnings: bool,
     ) -> Result<(), String> {
         self.ensure_fresh().await?;
-        for attempt in 1..=2 {
+        let mut confirmed: Option<String> = None;
+        let mut token_renewed = false;
+        loop {
             let token = self.csrf_token().await?;
             let mut fields = vec![
                 ("action", "upload".to_string()),
@@ -452,11 +471,15 @@ impl CommonsClient {
                 ("text", text.to_string()),
                 ("comment", comment.to_string()),
             ];
-            if ignore_warnings {
+            if let Some(key) = &confirmed {
+                fields.push(("filekey", key.clone()));
                 fields.push(("ignorewarnings", "1".to_string()));
             }
             let json = self
                 .send(&format!("upload of {filename}"), |_| {
+                    if confirmed.is_some() {
+                        return Ok(self.post(&fields, &token, None));
+                    }
                     let part = Part::bytes(bytes.clone())
                         .file_name(filename.to_string())
                         .mime_str(mime_for(filename))
@@ -467,12 +490,18 @@ impl CommonsClient {
                 })
                 .await?;
             match parse_upload_response(&json, filename, ignore_warnings) {
-                Ok(_) => return Ok(()),
-                Err((code, _)) if code == "badtoken" && attempt == 1 => self.forget_csrf().await,
+                Ok(UploadResult::Done) => return Ok(()),
+                Ok(UploadResult::Confirm(key)) if confirmed.is_none() => confirmed = Some(key),
+                Ok(UploadResult::Confirm(_)) => {
+                    return Err("Commons keeps warning about this file.".to_string());
+                }
+                Err((code, _)) if code == "badtoken" && !token_renewed => {
+                    token_renewed = true;
+                    self.forget_csrf().await;
+                }
                 Err((_, message)) => return Err(message),
             }
         }
-        Err("Upload failed after retrying with a new edit token.".to_string())
     }
 
     /// The page id of `File:filename`, `None` if the page does not exist.
@@ -565,10 +594,26 @@ mod tests {
                 .1
                 .contains("already exists")
         );
-        assert_eq!(
-            parse_upload_response(&exists, "A.jpg", true),
-            Ok(UploadResult::Done)
+        let exists_with_key = json!({ "upload": {
+            "result": "Warning", "filekey": "k", "warnings": { "exists": "A.jpg", "was-deleted": "A.jpg" }
+        } });
+        assert!(
+            parse_upload_response(&exists_with_key, "A.jpg", true).is_err(),
+            "an existing file is never replaced"
         );
+
+        let deleted = json!({ "upload": {
+            "result": "Warning", "filekey": "k", "warnings": { "was-deleted": "A.jpg" }
+        } });
+        assert!(parse_upload_response(&deleted, "A.jpg", false).is_err());
+        assert_eq!(
+            parse_upload_response(&deleted, "A.jpg", true),
+            Ok(UploadResult::Confirm("k".into()))
+        );
+        let unknown = json!({ "upload": {
+            "result": "Warning", "filekey": "k", "warnings": { "something-new": 1 }
+        } });
+        assert!(parse_upload_response(&unknown, "A.jpg", true).is_err());
 
         let bad =
             json!({ "upload": { "result": "Warning", "warnings": { "badfilename": "A_b.jpg" } } });
@@ -632,6 +677,8 @@ mod conversation_tests {
     struct Seen {
         /// Answer the next upload with 401, as if the token died in between.
         reject_next_upload: bool,
+        /// Answer uploads that do not ignore warnings with this warning.
+        warning: Option<&'static str>,
         /// `path action` of every request, in order.
         calls: Vec<String>,
         uploads: Vec<String>,
@@ -740,8 +787,20 @@ mod conversation_tests {
                             json!({ "error": { "code": "badtoken", "info": "Invalid CSRF token." } }),
                         )
                     } else if action == "upload" {
-                        seen.lock().unwrap().uploads.push(body.clone());
-                        (200, json!({ "upload": { "result": "Success" } }))
+                        let mut seen = seen.lock().unwrap();
+                        seen.uploads.push(body.clone());
+                        match seen.warning {
+                            Some(warning) if multipart_value(&body, "ignorewarnings").is_none() => {
+                                (
+                                    200,
+                                    json!({ "upload": {
+                                    "result": "Warning", "filekey": "key1.jpg",
+                                    "warnings": { warning: "Anna Meier.jpg" }
+                                } }),
+                                )
+                            }
+                            _ => (200, json!({ "upload": { "result": "Success" } })),
+                        }
                     } else if action == "wbeditentity" {
                         let mut seen = seen.lock().unwrap();
                         seen.structured.push(format!(
@@ -853,6 +912,38 @@ mod conversation_tests {
             "the retry carries the file, not an empty body"
         );
         assert_eq!(persisted.lock().unwrap().len(), 1);
+    }
+
+    async fn upload_against(warning: &'static str) -> (Result<(), String>, Vec<String>) {
+        let (client, seen, _persisted) = client_with_expired_token().await;
+        client.tokens.lock().await.access_token = "a2".into();
+        seen.lock().unwrap().warning = Some(warning);
+        let result = client
+            .upload("Anna Meier.jpg", b"JPEGDATA".to_vec(), "t", "s", true)
+            .await;
+        let uploads = seen.lock().unwrap().uploads.clone();
+        (result, uploads)
+    }
+
+    #[tokio::test]
+    async fn an_existing_file_is_never_replaced() {
+        let (result, uploads) = upload_against("exists").await;
+        assert!(result.unwrap_err().contains("already exists"));
+        assert_eq!(uploads.len(), 1);
+        assert!(!uploads[0].contains("ignorewarnings"));
+    }
+
+    #[tokio::test]
+    async fn a_harmless_warning_is_overridden_without_sending_the_file_twice() {
+        let (result, uploads) = upload_against("was-deleted").await;
+        result.unwrap();
+        assert_eq!(uploads.len(), 2);
+        assert!(!uploads[0].contains("ignorewarnings"));
+        assert_eq!(
+            multipart_value(&uploads[1], "filekey").as_deref(),
+            Some("key1.jpg")
+        );
+        assert!(!uploads[1].contains("JPEGDATA"));
     }
 
     #[tokio::test]

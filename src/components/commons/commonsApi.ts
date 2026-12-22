@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { MediaWikiFields } from '../mediawiki/mediawikiApi';
 
-export const CommonsInvokes = {
+const CommonsInvokes = {
   GetSettings: 'commons_get_settings',
   SetSettings: 'commons_set_settings',
   Status: 'commons_status',
@@ -58,4 +58,6 @@ export const logoutFromCommons = () => invoke<CommonsStatus>(CommonsInvokes.Logo
 
 export const testCommonsConnection = () => invoke<string>(CommonsInvokes.TestConnection);
 
-export const prepareCommonsExport = () => invoke<string>(CommonsInvokes.PrepareExport);
+/** Checks the images and returns the folder to export into; rejects if one is not ready for Commons. */
+export const prepareCommonsExport = (paths: string[], extension: string) =>
+  invoke<string>(CommonsInvokes.PrepareExport, { paths, extension });

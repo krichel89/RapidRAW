@@ -16,7 +16,8 @@ pub struct CommonsSettings {
     pub edit_summary: String,
     /// Category added to every upload; empty for none. Must exist on Commons.
     pub tracking_category: String,
-    /// Upload even if Commons warns (for instance that the file exists).
+    /// Go on after harmless warnings (for instance that a file of this name was
+    /// deleted before). An existing file is never replaced.
     pub ignore_warnings: bool,
     /// Statements derived from the file: inception date, media type, and
     /// "source of file" for own work (Cammello's "capture settings" switch).

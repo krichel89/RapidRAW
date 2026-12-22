@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import { ChevronDown, ChevronRight, Globe } from 'lucide-react';
@@ -8,45 +8,49 @@ import MediaWikiFieldsEditor from './MediaWikiFieldsEditor';
 import { getMediaWikiMetadata, MediaWikiFields, MediaWikiPatch, setMediaWikiMetadata } from './mediawikiApi';
 
 interface MediaWikiSectionProps {
-  /** The images shown (the selection). */
+  /** The images shown and written to (the selection). */
   paths: string[];
-  /** The images to write to, if that differs from `paths` (grouped images). */
-  resolveWritePaths?: () => string[];
 }
 
+interface LoadedRecords {
+  /** The selection the records belong to. */
+  selection: string;
+  records: MediaWikiFields[];
+}
+
+const NO_RECORDS: MediaWikiFields[] = [];
+
 /** The MediaWiki metadata of the selected images, in the metadata panel. */
-export default function MediaWikiSection({ paths, resolveWritePaths }: MediaWikiSectionProps) {
+export default function MediaWikiSection({ paths }: MediaWikiSectionProps) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
-  const [records, setRecords] = useState<MediaWikiFields[]>([]);
-  const signature = paths.join('\n');
-  const stablePaths = useMemo(() => paths, [signature]);
+  const [loaded, setLoaded] = useState<LoadedRecords | null>(null);
+  const selection = paths.join('\n');
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  // Records of another selection are never shown: until the right ones are here, the fields are empty and locked.
+  const current = loaded?.selection === selection ? loaded : null;
 
-  const load = useCallback(async () => {
-    if (stablePaths.length === 0) return [];
-    return getMediaWikiMetadata(stablePaths);
-  }, [stablePaths]);
+  const load = useCallback(async (wanted: string) => {
+    const records = wanted ? await getMediaWikiMetadata(wanted.split('\n')) : [];
+    // An answer that arrives after the selection changed is dropped.
+    if (selectionRef.current === wanted) setLoaded({ selection: wanted, records });
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
-    let cancelled = false;
-    load()
-      .then((loaded) => !cancelled && setRecords(loaded))
-      .catch((error) => console.error(`Failed to load the MediaWiki metadata: ${error}`));
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, load]);
+    load(selection).catch((error) => toast.error(t('mediawiki.loadFailed', { error: String(error) })));
+  }, [isOpen, load, selection, t]);
 
   const handlePatch = async (patch: MediaWikiPatch) => {
     try {
-      await setMediaWikiMetadata(resolveWritePaths ? resolveWritePaths() : stablePaths, patch);
+      await setMediaWikiMetadata(selection.split('\n'), patch);
     } catch (error) {
       toast.error(t('mediawiki.saveFailed', { error: String(error) }));
     }
     // Reload either way: after a refusal the fields return to what is stored.
     try {
-      setRecords(await load());
+      await load(selection);
     } catch (error) {
       console.error(`Failed to reload the MediaWiki metadata: ${error}`);
     }
@@ -69,12 +73,18 @@ export default function MediaWikiSection({ paths, resolveWritePaths }: MediaWiki
         </button>
         {isOpen && (
           <div className="px-3 pb-3 pt-2 border-t border-surface/50 flex flex-col gap-3">
-            {stablePaths.length > 1 && (
+            {paths.length > 1 && (
               <Text variant={TextVariants.small} color={TextColors.secondary}>
-                {t('mediawiki.multiSelection', { count: stablePaths.length })}
+                {t('mediawiki.multiSelection', { count: paths.length })}
               </Text>
             )}
-            <MediaWikiFieldsEditor records={records} level="image" onPatch={handlePatch} />
+            <MediaWikiFieldsEditor
+              records={current?.records ?? NO_RECORDS}
+              recordsKey={selection}
+              level="image"
+              onPatch={handlePatch}
+              disabled={!current}
+            />
           </div>
         )}
       </div>

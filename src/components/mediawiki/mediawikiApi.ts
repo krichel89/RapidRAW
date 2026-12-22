@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 
-export const MediaWikiInvokes = {
+const MediaWikiInvokes = {
   GetMetadata: 'mediawiki_get_metadata',
   SetMetadata: 'mediawiki_set_metadata',
 } as const;
@@ -50,7 +50,7 @@ export interface MediaWikiFields {
   country?: string;
 }
 
-export type MediaWikiKey = keyof MediaWikiFields;
+type MediaWikiKey = keyof MediaWikiFields;
 
 /** Only the named fields change; `null`, `''`, `[]` and `{}` clear one. */
 export type MediaWikiPatch = { [K in MediaWikiKey]?: MediaWikiFields[K] | null };
@@ -62,10 +62,10 @@ export const setMediaWikiMetadata = (paths: string[], patch: MediaWikiPatch) =>
   invoke<void>(MediaWikiInvokes.SetMetadata, { paths, patch });
 
 /** How a field is edited. */
-export type FieldKind = 'text' | 'area' | 'list' | 'map';
+type FieldKind = 'text' | 'area' | 'list' | 'map';
 
 /** Where a field belongs: on an image, in the defaults for the whole upload, or both. */
-export type FieldLevel = 'image' | 'defaults' | 'both';
+type FieldLevel = 'image' | 'defaults' | 'both';
 
 export type FieldGroup = 'file' | 'description' | 'rights' | 'structured' | 'wikitext' | 'music';
 
@@ -131,7 +131,7 @@ export const FIELD_SPECS: FieldSpec[] = [
 export const FIELD_GROUPS: FieldGroup[] = ['file', 'description', 'rights', 'structured', 'wikitext', 'music'];
 
 /** The value of a field as the editor shows it. */
-export const emptyValue = (kind: FieldKind): string | string[] | Record<string, string> =>
+const emptyValue = (kind: FieldKind): string | string[] | Record<string, string> =>
   kind === 'list' ? [] : kind === 'map' ? {} : '';
 
 /** Whether a record carries any value at all. */

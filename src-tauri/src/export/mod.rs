@@ -860,7 +860,12 @@ pub(crate) async fn export_images_impl(
                         &source_path_str,
                         &output_path,
                     )?;
-                    crate::commons::on_exported(&app_handle_clone, &source_path_str, &output_path)
+                    crate::commons::on_exported(
+                        &app_handle_clone,
+                        &source_path_str,
+                        &output_path,
+                        &cancellation_token_clone,
+                    )
                 })();
 
                 if result.is_ok() {

@@ -170,6 +170,8 @@ function FieldEditor({ spec, records, onPatch, disabled }: FieldEditorProps) {
 
 interface MediaWikiFieldsEditorProps {
   records: MediaWikiFields[];
+  /** Names what the records belong to; when it changes, unsaved input is discarded instead of carried over. */
+  recordsKey?: string;
   /** `image`: one image or a selection; `defaults`: the values for a whole upload. */
   level: 'image' | 'defaults';
   onPatch(patch: MediaWikiPatch): void;
@@ -178,7 +180,13 @@ interface MediaWikiFieldsEditorProps {
 
 const OPEN_BY_DEFAULT: FieldGroup[] = ['file', 'description'];
 
-export default function MediaWikiFieldsEditor({ records, level, onPatch, disabled }: MediaWikiFieldsEditorProps) {
+export default function MediaWikiFieldsEditor({
+  records,
+  recordsKey = '',
+  level,
+  onPatch,
+  disabled,
+}: MediaWikiFieldsEditorProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<Set<FieldGroup>>(new Set(OPEN_BY_DEFAULT));
 
@@ -213,7 +221,13 @@ export default function MediaWikiFieldsEditor({ records, level, onPatch, disable
             {isOpen && (
               <div className="flex flex-col gap-3 px-3 pb-3 pt-1">
                 {specs.map((spec) => (
-                  <FieldEditor key={spec.key} spec={spec} records={records} onPatch={onPatch} disabled={disabled} />
+                  <FieldEditor
+                    key={`${spec.key}\n${recordsKey}`}
+                    spec={spec}
+                    records={records}
+                    onPatch={onPatch}
+                    disabled={disabled}
+                  />
                 ))}
               </div>
             )}
